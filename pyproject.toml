@@ -1,0 +1,28 @@
+[project]
+name = "personal-agent"
+version = "0.1.0"
+description = "Persoonlijke agent met coaches (trainer, voeding, mentaal, business, doelen 2027)"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=2.23",
+    "python-telegram-bot[job-queue]>=22.0",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+personal-agent = "personal_agent.__main__:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
