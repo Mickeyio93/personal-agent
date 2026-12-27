@@ -27,6 +27,7 @@ class Config:
     health_secret: str | None = None  # leeg = ontvangstpunt uit
     health_host: str = "0.0.0.0"
     health_port: int = 8787
+    dashboard_password: str | None = None  # leeg = dashboard uit
 
 
 def load_config(env_file: str | None = None) -> Config:
@@ -56,6 +57,10 @@ def load_config(env_file: str | None = None) -> Config:
     if health_secret and len(health_secret) < 24:
         raise ConfigError("HEALTH_WEBHOOK_SECRET moet minstens 24 tekens lang zijn (zie README).")
 
+    dashboard_password = os.environ.get("DASHBOARD_PASSWORD", "").strip() or None
+    if dashboard_password and len(dashboard_password) < 12:
+        raise ConfigError("DASHBOARD_PASSWORD moet minstens 12 tekens lang zijn.")
+
     return Config(
         telegram_token=token,
         allowed_user_ids=ids,
@@ -69,4 +74,5 @@ def load_config(env_file: str | None = None) -> Config:
         health_secret=health_secret,
         health_host=os.environ.get("HEALTH_HOST", "0.0.0.0"),
         health_port=int(os.environ.get("HEALTH_PORT", "8787")),
+        dashboard_password=dashboard_password,
     )

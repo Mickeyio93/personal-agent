@@ -12,7 +12,8 @@ from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandl
 
 from .agent import Agent
 from .config import Config
-from .health import HealthServer
+from .dashboard import add_dashboard_routes
+from .health import WebServer, add_health_routes, new_web_app
 from .memory import Memory
 from .review import weekly_review
 
@@ -42,21 +43,26 @@ async def _send(update_or_bot, chat_id: int, text: str) -> None:
 
 
 def build_application(config: Config, memory: Memory, agent: Agent) -> Application:
-    health = (
-        HealthServer(memory, config.health_secret, config.health_host, config.health_port)
-        if config.health_secret
-        else None
-    )
+    web_server = None
+    if config.health_secret or config.dashboard_password:
+        web_app = new_web_app()
+        if config.health_secret:
+            add_health_routes(web_app, memory, config.health_secret)
+        if config.dashboard_password:
+            add_dashboard_routes(web_app, memory, config.dashboard_password, config.timezone)
+        web_server = WebServer(web_app, config.health_host, config.health_port)
 
     async def post_init(application: Application) -> None:
-        if health:
-            await health.start()
-        else:
+        if not config.health_secret:
             log.info("Health-ontvangstpunt staat uit (geen HEALTH_WEBHOOK_SECRET).")
+        if not config.dashboard_password:
+            log.info("Dashboard staat uit (geen DASHBOARD_PASSWORD).")
+        if web_server:
+            await web_server.start()
 
     async def post_shutdown(application: Application) -> None:
-        if health:
-            await health.stop()
+        if web_server:
+            await web_server.stop()
 
     app = (
         Application.builder()

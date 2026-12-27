@@ -150,12 +150,9 @@ def _authorized(request: web.Request, secret: str) -> bool:
     return bool(supplied) and hmac.compare_digest(supplied.encode(), secret.encode())
 
 
-def build_health_app(memory: Memory, secret: str) -> web.Application:
+def add_health_routes(app: web.Application, memory: Memory, secret: str) -> None:
     if len(secret) < 24:
         raise ValueError("HEALTH_WEBHOOK_SECRET moet minstens 24 tekens lang zijn.")
-
-    async def ping(request: web.Request) -> web.Response:
-        return web.Response(text="ok")
 
     async def receive(request: web.Request) -> web.Response:
         if not _authorized(request, secret):
@@ -170,17 +167,31 @@ def build_health_app(memory: Memory, secret: str) -> web.Application:
         log.info("Apple Health-data ontvangen: %s", result)
         return web.json_response(result)
 
+    app.router.add_post("/health", receive)
+
+
+def new_web_app() -> web.Application:
+    """Lege webapp met /ping; health en dashboard voegen hun eigen routes toe."""
+
+    async def ping(request: web.Request) -> web.Response:
+        return web.Response(text="ok")
+
     app = web.Application(client_max_size=MAX_BODY_BYTES)
     app.router.add_get("/ping", ping)
-    app.router.add_post("/health", receive)
     return app
 
 
-class HealthServer:
-    """Draait het ontvangstpunt naast de Telegram-bot, in dezelfde event loop."""
+def build_health_app(memory: Memory, secret: str) -> web.Application:
+    app = new_web_app()
+    add_health_routes(app, memory, secret)
+    return app
 
-    def __init__(self, memory: Memory, secret: str, host: str, port: int):
-        self.app = build_health_app(memory, secret)
+
+class WebServer:
+    """Draait het ontvangstpunt en het dashboard naast de Telegram-bot, in dezelfde event loop."""
+
+    def __init__(self, app: web.Application, host: str, port: int):
+        self.app = app
         self.host, self.port = host, port
         self._runner: web.AppRunner | None = None
 
@@ -188,7 +199,7 @@ class HealthServer:
         self._runner = web.AppRunner(self.app, access_log=None)
         await self._runner.setup()
         await web.TCPSite(self._runner, self.host, self.port).start()
-        log.info("Health-ontvangstpunt luistert op %s:%s", self.host, self.port)
+        log.info("Webserver (health/dashboard) luistert op %s:%s", self.host, self.port)
 
     async def stop(self) -> None:
         if self._runner:

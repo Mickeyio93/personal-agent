@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Persoonlijke agent – dashboard</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff;
+  --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --baseline: #c2c2c2;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --baseline: #474747;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh;
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 20px; }
+main { max-width: 1100px; margin: 0 auto; }
+h1 { font-size: 24px; margin: 0 0 2px; }
+h2 { font-size: 16px; margin: 0 0 2px; }
+.sub { color: var(--text-secondary); font-size: 13px; margin: 0 0 12px; }
+.grid { display: grid; gap: 16px; }
+.tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 16px 0; }
+.two { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+.card { background: var(--surface-1); border-radius: 12px; padding: 16px; min-width: 0; }
+.tile .label { color: var(--text-secondary); font-size: 13px; }
+.tile .value { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile .unit { font-size: 14px; color: var(--text-secondary); font-weight: 400; margin-left: 4px; }
+.tile .prev { color: var(--text-secondary); font-size: 12px; }
+.chart { position: relative; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { fill: var(--text-secondary); font-size: 11px; }
+.legend { display: flex; gap: 14px; font-size: 13px; color: var(--text-secondary); margin: 4px 0 6px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--grid); border-radius: 8px; padding: 6px 9px; font-size: 12px; white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; z-index: 2; }
+.tip b { font-variant-numeric: tabular-nums; }
+.empty { color: var(--text-secondary); font-size: 13px; padding: 24px 0; text-align: center; }
+details { margin-top: 8px; font-size: 13px; color: var(--text-secondary); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+th { color: var(--text-secondary); font-weight: 500; }
+td.num, th.num { text-align: right; }
+section { margin-top: 16px; }
+.err { color: #dc3c3d; }
+.scroll { overflow-x: auto; }
+#workouts td:first-child { white-space: nowrap; }
+@media (max-width: 600px) { .viz-root { padding: 12px; } .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<main>
+  <h1>Dashboard</h1>
+  <p class="sub" id="asof">Laden…</p>
+
+  <div class="grid tiles" id="tiles"></div>
+
+  <section class="card">
+    <h2>Hardlopen per week</h2>
+    <p class="sub">Kilometers, laatste 12 weken – opbouw richting de marathon</p>
+    <div class="chart" id="c-run"></div>
+  </section>
+
+  <section class="card">
+    <h2>Slaap per nacht</h2>
+    <p class="sub">Uren geslapen, laatste 30 dagen</p>
+    <div class="chart" id="c-sleep"></div>
+  </section>
+
+  <section class="grid two">
+    <div class="card">
+      <h2>Rusthartslag</h2>
+      <p class="sub">Slagen per minuut, laatste 30 dagen – lager is meestal fitter</p>
+      <div class="chart" id="c-rhr"></div>
+    </div>
+    <div class="card">
+      <h2>Hartslagvariabiliteit (HRV)</h2>
+      <p class="sub">Milliseconden, laatste 30 dagen – hoger wijst op beter herstel</p>
+      <div class="chart" id="c-hrv"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Macro's per dag</h2>
+    <p class="sub">Gram per dag uit MyFitnessPal, laatste 30 dagen</p>
+    <div class="chart" id="c-macros"></div>
+  </section>
+
+  <section class="grid two">
+    <div class="card">
+      <h2>Doelen 2027</h2>
+      <div id="goals"></div>
+    </div>
+    <div class="card">
+      <h2>Recente workouts</h2>
+      <div id="workouts"></div>
+    </div>
+  </section>
+</main>
+</div>
+
+<script>
+"use strict";
+const NL = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 1 });
+const fmt = v => (v === null || v === undefined) ? "–" : NL.format(v);
+const dayLabel = iso => { const [y, m, d] = iso.split("-"); return `${+d}-${+m}`; };
+const longDay = iso => new Date(iso + "T12:00:00").toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" });
+const svgNS = "http://www.w3.org/2000/svg";
+
+function el(tag, attrs = {}, text) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+function sv(tag, attrs = {}, text) {
+  const n = document.createElementNS(svgNS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+function niceMax(v) {
+  if (!v || v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+function lastDays(todayIso, n) {
+  const out = [], t = new Date(todayIso + "T12:00:00");
+  for (let i = n - 1; i >= 0; i--) { const d = new Date(t); d.setDate(t.getDate() - i); out.push(d.toISOString().slice(0, 10)); }
+  return out;
+}
+
+function tableView(container, headers, rows) {
+  const det = el("details"); det.appendChild(el("summary", {}, "Toon als tabel"));
+  const t = el("table"), hr = el("tr");
+  headers.forEach((h, i) => hr.appendChild(el("th", i ? { class: "num" } : {}, h)));
+  t.appendChild(hr);
+  rows.forEach(r => { const tr = el("tr"); r.forEach((c, i) => tr.appendChild(el("td", i ? { class: "num" } : {}, c))); t.appendChild(tr); });
+  det.appendChild(t); container.appendChild(det);
+}
+
+function frame(container, W, H, M, yMin, yMax, unit, ticks = 4) {
+  const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" });
+  for (let i = 0; i <= ticks; i++) {
+    const v = yMin + (yMax - yMin) * i / ticks, y = H - M.b - (H - M.t - M.b) * i / ticks;
+    svg.appendChild(sv("line", { x1: M.l, x2: W - M.r, y1: y, y2: y, stroke: i ? "var(--grid)" : "var(--baseline)", "stroke-width": 1 }));
+    svg.appendChild(sv("text", { x: M.l - 6, y: y + 4, "text-anchor": "end" }, fmt(v)));
+  }
+  svg.appendChild(sv("text", { x: M.l - 6, y: M.t - 16, "text-anchor": "end" }, unit));
+  container.appendChild(svg);
+  const tip = el("div", { class: "tip" }); container.appendChild(tip);
+  return { svg, tip };
+}
+function showTip(container, tip, x, y, html) {
+  tip.innerHTML = html; tip.style.display = "block";
+  const box = container.getBoundingClientRect(), w = tip.offsetWidth;
+  tip.style.left = Math.min(Math.max(x - w / 2, 0), box.width - w) + "px";
+  tip.style.top = Math.max(y - tip.offsetHeight - 10, 0) + "px";
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function barChart(container, data, unit) {
+  if (!data.some(d => d.value > 0)) { container.appendChild(el("p", { class: "empty" }, "Nog geen hardloopdata.")); return; }
+  const W = Math.max(280, container.clientWidth || 720), H = 240, M = { l: 40, r: 8, t: 30, b: 24 };
+  const yMax = niceMax(Math.max(...data.map(d => d.value)));
+  const { svg, tip } = frame(container, W, H, M, 0, yMax, unit);
+  const slot = (W - M.l - M.r) / data.length, bw = Math.min(36, slot - 2);
+  const y = v => H - M.b - (H - M.t - M.b) * v / yMax;
+  data.forEach((d, i) => {
+    const x = M.l + slot * i + (slot - bw) / 2, top = y(d.value), h = H - M.b - top;
+    if (h > 0) {
+      const r = Math.min(4, h);
+      svg.appendChild(sv("path", { fill: "var(--series-1)",
+        d: `M${x},${H - M.b} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${H - M.b} Z` }));
+    }
+    if ((data.length - 1 - i) % 2 === 0 || data.length <= 8)
+      svg.appendChild(sv("text", { x: x + bw / 2, y: H - 6, "text-anchor": "middle" }, d.label));
+    const hit = sv("rect", { x: M.l + slot * i, y: M.t, width: slot, height: H - M.t - M.b, fill: "transparent" });
+    hit.addEventListener("pointerenter", () => {
+      const s = container.getBoundingClientRect().width / W;
+      showTip(container, tip, (x + bw / 2) * s, top * s, `${esc(d.tip)}<br><b>${fmt(d.value)} ${unit}</b>`);
+    });
+    hit.addEventListener("pointerleave", () => tip.style.display = "none");
+    svg.appendChild(hit);
+  });
+  tableView(container, ["Week vanaf", unit], data.map(d => [d.tip, fmt(d.value)]));
+}
+
+function lineChart(container, days, series, unit, opts = {}) {
+  const all = series.flatMap(s => s.points.map(p => p.value));
+  if (!all.length) { container.appendChild(el("p", { class: "empty" }, "Nog geen data.")); return; }
+  if (series.length > 1) {
+    const lg = el("div", { class: "legend" });
+    series.forEach(s => { const it = el("span"); const sw = el("i"); sw.style.background = s.color; it.append(sw, s.name); lg.appendChild(it); });
+    container.appendChild(lg);
+  }
+  const W = Math.max(280, container.clientWidth || 720), H = opts.height || 220, M = { l: 40, r: series.length > 1 ? 78 : 12, t: 30, b: 24 };
+  // Hoeveelheden (slaap, macro's) vanaf 0; trends als hartslag rond hun eigen bereik.
+  let yMin = 0, yMax = niceMax(Math.max(...all)), ticks = 4;
+  if (!opts.zero) {
+    const span = Math.max(...all) - Math.min(...all) || Math.max(...all) * 0.1 || 1;
+    const step = niceMax(span / 4);
+    yMin = Math.max(0, Math.floor((Math.min(...all) - span * 0.15) / step) * step);
+    ticks = Math.max(2, Math.ceil((Math.max(...all) + span * 0.15 - yMin) / step));
+    yMax = yMin + step * ticks;
+  }
+  const { svg, tip } = frame(container, W, H, M, yMin, yMax, unit, ticks);
+  const x = i => M.l + (W - M.l - M.r) * (days.length === 1 ? 0.5 : i / (days.length - 1));
+  const y = v => H - M.b - (H - M.t - M.b) * (v - yMin) / (yMax - yMin);
+  [0, Math.floor((days.length - 1) / 2), days.length - 1].forEach(i =>
+    svg.appendChild(sv("text", { x: x(i), y: H - 6, "text-anchor": i === 0 ? "start" : i === days.length - 1 ? "end" : "middle" }, dayLabel(days[i]))));
+  const index = Object.fromEntries(days.map((d, i) => [d, i]));
+  series.forEach(s => {
+    const pts = s.points.filter(p => p.day in index).map(p => [index[p.day], p.value]);
+    let d = "", prev = -2;
+    pts.forEach(([i, v]) => { d += (i === prev + 1 ? "L" : "M") + x(i) + "," + y(v); prev = i; });
+    svg.appendChild(sv("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    pts.forEach(([i, v], k) => {
+      const lonely = (k === 0 || pts[k - 1][0] !== i - 1) && (k === pts.length - 1 || pts[k + 1][0] !== i + 1);
+      if (lonely) svg.appendChild(sv("circle", { cx: x(i), cy: y(v), r: 4, fill: s.color, stroke: "var(--surface-1)", "stroke-width": 2 }));
+    });
+    if (series.length > 1 && pts.length) {
+      const [i, v] = pts[pts.length - 1];
+      svg.appendChild(sv("text", { x: x(i) + 6, y: y(v) + 4, "data-end": s.name }, s.name));
+    }
+  });
+  // Eindlabels die elkaar overlappen uit elkaar duwen
+  const ends = [...svg.querySelectorAll("text[data-end]")].sort((a, b) => a.getAttribute("y") - b.getAttribute("y"));
+  for (let k = 1; k < ends.length; k++) {
+    const py = +ends[k - 1].getAttribute("y"), cy = +ends[k].getAttribute("y");
+    if (cy - py < 13) ends[k].setAttribute("y", py + 13);
+  }
+  // Crosshair + tooltip
+  const cross = sv("line", { y1: M.t, y2: H - M.b, stroke: "var(--baseline)", "stroke-width": 1, visibility: "hidden" });
+  svg.appendChild(cross);
+  const dots = series.map(s => { const c = sv("circle", { r: 4, fill: s.color, stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }); svg.appendChild(c); return c; });
+  const hit = sv("rect", { x: M.l, y: M.t, width: W - M.l - M.r, height: H - M.t - M.b, fill: "transparent" });
+  const byDay = series.map(s => Object.fromEntries(s.points.map(p => [p.day, p.value])));
+  hit.addEventListener("pointermove", ev => {
+    const box = svg.getBoundingClientRect(), s = box.width / W;
+    const vx = (ev.clientX - box.left) / s;
+    const i = Math.max(0, Math.min(days.length - 1, Math.round((vx - M.l) / (W - M.l - M.r) * (days.length - 1))));
+    const day = days[i];
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
+    let html = esc(longDay(day)), any = false, topY = H;
+    series.forEach((ser, k) => {
+      const v = byDay[k][day];
+      if (v === undefined) { dots[k].setAttribute("visibility", "hidden"); return; }
+      any = true; topY = Math.min(topY, y(v));
+      dots[k].setAttribute("cx", x(i)); dots[k].setAttribute("cy", y(v)); dots[k].setAttribute("visibility", "visible");
+      html += `<br>${series.length > 1 ? esc(ser.name) + ": " : ""}<b>${fmt(v)} ${esc(unit)}</b>`;
+    });
+    if (!any) html += "<br>geen data";
+    showTip(container, tip, x(i) * s, (any ? topY : M.t) * s, html);
+  });
+  hit.addEventListener("pointerleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); dots.forEach(d => d.setAttribute("visibility", "hidden")); });
+  svg.appendChild(hit);
+  const rows = days.filter(d => byDay.some(b => d in b)).reverse().map(d => [longDay(d), ...byDay.map(b => fmt(b[d]))]);
+  tableView(container, ["Dag", ...series.map(s => series.length > 1 ? s.name : unit)], rows);
+}
+
+function tile(label, value, unit, prev) {
+  const c = el("div", { class: "card tile" });
+  c.appendChild(el("div", { class: "label" }, label));
+  const v = el("div", { class: "value" }, fmt(value)); v.appendChild(el("span", { class: "unit" }, unit));
+  c.appendChild(v);
+  c.appendChild(el("div", { class: "prev" }, `vorige week: ${fmt(prev)}`));
+  return c;
+}
+
+function simpleTable(container, headers, rows, numericFrom = 1) {
+  if (!rows.length) { container.appendChild(el("p", { class: "empty" }, "Nog niets.")); return; }
+  const wrap = el("div", { class: "scroll" }); container.appendChild(wrap); container = wrap;
+  const t = el("table"), hr = el("tr");
+  headers.forEach((h, i) => hr.appendChild(el("th", i >= numericFrom ? { class: "num" } : {}, h)));
+  t.appendChild(hr);
+  rows.forEach(r => { const tr = el("tr"); r.forEach((c, i) => tr.appendChild(el("td", i >= numericFrom ? { class: "num" } : {}, c ?? "–"))); t.appendChild(tr); });
+  container.appendChild(t);
+}
+
+async function load() {
+  const res = await fetch("api/dashboard", { credentials: "same-origin" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const d = await res.json();
+  const k = d.kpis;
+  document.getElementById("asof").textContent = `Laatste 7 dagen t/m ${longDay(d.today)} · vergeleken met de week ervoor`;
+
+  const tiles = document.getElementById("tiles");
+  tiles.append(
+    tile("Slaap, gem. per nacht", k.sleep.cur, "uur", k.sleep.prev),
+    tile("Rusthartslag, gem.", k.rhr.cur, "bpm", k.rhr.prev),
+    tile("HRV, gem.", k.hrv.cur, "ms", k.hrv.prev),
+    tile("Hardlopen", k.run_km.cur, "km", k.run_km.prev),
+    tile("Workouts", k.workouts.cur, "", k.workouts.prev),
+    tile("Eiwit, gem. per dag", k.protein.cur, "g", k.protein.prev),
+  );
+
+  const css = getComputedStyle(document.querySelector(".viz-root"));
+  const color = n => css.getPropertyValue(`--series-${n}`).trim();
+  const days = lastDays(d.today, 30);
+
+  barChart(document.getElementById("c-run"),
+    d.run_km_weekly.map(w => ({ value: w.km, label: dayLabel(w.week), tip: "week van " + longDay(w.week) })), "km");
+  lineChart(document.getElementById("c-sleep"), days, [{ name: "Slaap", color: color(1), points: d.series.sleep }], "uur", { zero: true });
+  lineChart(document.getElementById("c-rhr"), days, [{ name: "Rusthartslag", color: color(1), points: d.series.rhr }], "bpm", { width: 360, height: 200 });
+  lineChart(document.getElementById("c-hrv"), days, [{ name: "HRV", color: color(1), points: d.series.hrv }], "ms", { width: 360, height: 200 });
+  lineChart(document.getElementById("c-macros"), days, [
+    { name: "Eiwit", color: color(1), points: d.series.protein },
+    { name: "Koolhydraten", color: color(2), points: d.series.carbohydrates },
+    { name: "Vet", color: color(3), points: d.series.total_fat },
+  ], "g", { zero: true });
+
+  simpleTable(document.getElementById("goals"), ["Doel", "Streefwaarde", "Voortgang"],
+    d.goals.map(g => [g.title, g.target, g.progress]), 99);
+  simpleTable(document.getElementById("workouts"), ["Dag", "Workout", "Min", "Km", "kcal", "Hartslag"],
+    d.workouts.map(w => [dayLabel(w.day), w.name, fmt(w.duration_min), fmt(w.km), fmt(w.energy_kcal && Math.round(w.energy_kcal)), fmt(w.avg_hr && Math.round(w.avg_hr))]), 2);
+}
+let lastWidth = window.innerWidth;
+window.addEventListener("resize", () => {
+  if (Math.abs(window.innerWidth - lastWidth) < 40) return;
+  lastWidth = window.innerWidth;
+  document.querySelectorAll(".chart, #tiles, #goals, #workouts").forEach(n => n.replaceChildren());
+  load().catch(() => {});
+});
+load().catch(e => { const p = document.getElementById("asof"); p.textContent = "Kon de gegevens niet laden: " + e.message; p.className = "sub err"; });
+</script>
+</body>
+</html>
