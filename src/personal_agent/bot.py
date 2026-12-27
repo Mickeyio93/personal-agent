@@ -12,6 +12,7 @@ from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandl
 
 from .agent import Agent
 from .config import Config
+from .health import HealthServer
 from .memory import Memory
 from .review import weekly_review
 
@@ -41,7 +42,29 @@ async def _send(update_or_bot, chat_id: int, text: str) -> None:
 
 
 def build_application(config: Config, memory: Memory, agent: Agent) -> Application:
-    app = Application.builder().token(config.telegram_token).build()
+    health = (
+        HealthServer(memory, config.health_secret, config.health_host, config.health_port)
+        if config.health_secret
+        else None
+    )
+
+    async def post_init(application: Application) -> None:
+        if health:
+            await health.start()
+        else:
+            log.info("Health-ontvangstpunt staat uit (geen HEALTH_WEBHOOK_SECRET).")
+
+    async def post_shutdown(application: Application) -> None:
+        if health:
+            await health.stop()
+
+    app = (
+        Application.builder()
+        .token(config.telegram_token)
+        .post_init(post_init)
+        .post_shutdown(post_shutdown)
+        .build()
+    )
     allowed = filters.User(user_id=list(config.allowed_user_ids))
 
     async def cmd_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

@@ -39,6 +39,19 @@ CREATE TABLE IF NOT EXISTS metrics (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS metrics_day ON metrics(day);
+CREATE TABLE IF NOT EXISTS workouts (
+    id TEXT PRIMARY KEY,
+    day TEXT NOT NULL,
+    name TEXT NOT NULL,
+    duration_min REAL,
+    distance REAL,
+    distance_unit TEXT,
+    energy_kcal REAL,
+    avg_hr REAL,
+    source TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS workouts_day ON workouts(day);
 CREATE TABLE IF NOT EXISTS notes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     coach TEXT NOT NULL,
@@ -133,6 +146,43 @@ class Memory:
         )
         self.conn.commit()
 
+    def set_daily_metric(self, day: str, name: str, value: float, unit: str | None, source: str) -> None:
+        """Zet de dagwaarde van een metric uit een koppeling. Opnieuw versturen overschrijft (geen dubbelingen)."""
+        self.conn.execute("DELETE FROM metrics WHERE day = ? AND name = ? AND source = ?", (day, name, source))
+        self.conn.execute(
+            "INSERT INTO metrics(day, name, value, unit, source, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (day, name, float(value), unit, source, _now()),
+        )
+        self.conn.commit()
+
+    # ---- workouts ------------------------------------------------------------
+    def upsert_workout(
+        self,
+        workout_id: str,
+        day: str,
+        name: str,
+        duration_min: float | None,
+        distance: float | None,
+        distance_unit: str | None,
+        energy_kcal: float | None,
+        avg_hr: float | None,
+        source: str,
+    ) -> None:
+        self.conn.execute(
+            "INSERT INTO workouts(id, day, name, duration_min, distance, distance_unit, energy_kcal, avg_hr, source, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET day = excluded.day, name = excluded.name, "
+            "duration_min = excluded.duration_min, distance = excluded.distance, distance_unit = excluded.distance_unit, "
+            "energy_kcal = excluded.energy_kcal, avg_hr = excluded.avg_hr",
+            (workout_id, day, name, duration_min, distance, distance_unit, energy_kcal, avg_hr, source, _now()),
+        )
+        self.conn.commit()
+
+    def recent_workouts(self, days: int = 7, today: datetime | None = None) -> list[dict[str, Any]]:
+        today = today or datetime.now(timezone.utc)
+        since = (today - timedelta(days=days)).date().isoformat()
+        rows = self.conn.execute("SELECT * FROM workouts WHERE day >= ? ORDER BY day, id", (since,))
+        return [dict(r) for r in rows]
+
     def recent_metrics(self, days: int = 7, today: datetime | None = None) -> list[dict[str, Any]]:
         today = today or datetime.now(timezone.utc)
         since = (today - timedelta(days=days)).date().isoformat()
@@ -194,6 +244,18 @@ class Memory:
                 f"- {m['day']} {m['name']}: {m['value']:g}{(' ' + m['unit']) if m['unit'] else ''} ({m['source']})"
                 for m in metrics
             ]
+        workouts = self.recent_workouts(days)
+        if workouts:
+            lines.append(f"## Workouts laatste {days} dagen")
+            for w in workouts:
+                parts = [f"{w['duration_min']:.0f} min" if w["duration_min"] else None]
+                if w["distance"]:
+                    parts.append(f"{w['distance']:.2f} {w['distance_unit'] or ''}".strip())
+                if w["energy_kcal"]:
+                    parts.append(f"{w['energy_kcal']:.0f} kcal")
+                if w["avg_hr"]:
+                    parts.append(f"gem. hartslag {w['avg_hr']:.0f}")
+                lines.append(f"- {w['day']} {w['name']}: " + ", ".join(p for p in parts if p) + f" ({w['source']})")
         notes = self.recent_notes()
         if notes:
             lines.append("## Recente notities van coaches")
