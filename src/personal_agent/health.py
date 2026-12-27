@@ -87,6 +87,7 @@ def ingest(memory: Memory, payload: dict[str, Any]) -> dict[str, int]:
         raise PayloadError("Verwacht een object met 'data'.")
 
     stored = skipped = workouts = 0
+    skipped_names: list[str] = []
 
     for metric in data.get("metrics") or []:
         name = metric.get("name")
@@ -101,6 +102,7 @@ def ingest(memory: Memory, payload: dict[str, Any]) -> dict[str, int]:
         how = ALLOWED_METRICS.get(name)
         if how is None:
             skipped += 1
+            skipped_names.append(str(name))
             continue
         per_day: dict[str, list[float]] = defaultdict(list)
         for e in entries:
@@ -135,6 +137,8 @@ def ingest(memory: Memory, payload: dict[str, Any]) -> dict[str, int]:
         )
         workouts += 1
 
+    if skipped_names:
+        log.info("Overgeslagen metrics (niet op de lijst): %s", ", ".join(sorted(skipped_names)))
     return {"metrics_stored": stored, "metrics_skipped": skipped, "workouts": workouts}
 
 
