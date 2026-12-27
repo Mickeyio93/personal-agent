@@ -67,7 +67,7 @@ GPS-routes en alle andere gezondheidsdata worden genegeerd.
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 Zet de uitkomst in `.env` achter `HEALTH_WEBHOOK_SECRET=` en herstart de bot. In de Terminal
-verschijnt `Health-ontvangstpunt luistert op 0.0.0.0:8787`. Vraagt macOS of Python inkomende
+verschijnt `Webserver (health/dashboard) luistert op 0.0.0.0:8787`. Vraagt macOS of Python inkomende
 verbindingen mag accepteren, kies dan **Sta toe**.
 
 **2. Zorg dat je iPhone je Mac kan bereiken.** Aanrader: **Tailscale** (gratis, versleuteld,
@@ -95,6 +95,18 @@ Druk op handmatig synchroniseren om te testen. In de Terminal zie je dan
 Goed om te weten: iOS geeft gezondheidsdata alleen vrij als je iPhone ontgrendeld is, en de
 Mac moet aan staan. Gemiste synchronisaties komen bij de volgende keer alsnog binnen.
 
+## Dashboard
+
+Een overzicht van je doelen, kerncijfers (laatste 7 dagen vs. de week ervoor) en trends:
+hardloop-km per week, slaap, rusthartslag, HRV en macro's.
+
+1. Kies een wachtwoord van minstens 12 tekens en zet het in `.env`:
+   `DASHBOARD_PASSWORD=...`
+2. Herstart de bot.
+3. Open op je Mac `http://localhost:8787/`. Op je iPhone gebruik je het Tailscale-adres,
+   bijvoorbeeld `http://100.105.234.107:8787/`. Gebruikersnaam maakt niet uit, het wachtwoord
+   is dat uit `.env`. Tip: zet de pagina op je beginscherm via Deel → Zet op beginscherm.
+
 ## Beveiliging
 
 - De bot reageert alleen op de ID's in `TELEGRAM_ALLOWED_USER_IDS`; andere berichten worden
@@ -105,6 +117,8 @@ Mac moet aan staan. Gemiste synchronisaties komen bij de volgende keer alsnog bi
 - Naar Claude gaat alleen de context van een gesprek (een samenvatting van het geheugen plus je
   vraag). Via de API wordt die standaard niet gebruikt om modellen te trainen.
 - De agent kan niets betalen, versturen of verwijderen buiten zijn eigen geheugen.
+- Het dashboard staat alleen aan als `DASHBOARD_PASSWORD` is ingesteld, vraagt bij elk bezoek
+  om dat wachtwoord en laadt geen scripts van buitenaf.
 - Het health-ontvangstpunt staat alleen aan als `HEALTH_WEBHOOK_SECRET` is ingesteld, accepteert
   alleen verzoeken met die sleutel en slaat alleen de genoemde metrics op. Via Tailscale is het
   verkeer tussen iPhone en Mac versleuteld; zet poort 8787 nooit open in je router.
@@ -120,5 +134,5 @@ pytest
 1. **Basis** (deze versie): bot, orchestrator, coaches, geheugen, weekreview.
 2. **Data**: Apple Watch + MyFitnessPal via Health Auto Export (klaar), Strava API,
    Moneybird alleen-lezen.
-3. **Dashboard**: lokaal web-dashboard met doelen en trends.
+3. **Dashboard** (klaar): doelen, kerncijfers en trends op je Mac en iPhone.
 4. **Online**: EU-server of thuisserver, dashboard via Tailscale of tunnel met login, back-ups.

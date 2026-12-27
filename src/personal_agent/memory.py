@@ -191,6 +191,23 @@ class Memory:
         )
         return [dict(r) for r in rows]
 
+    def daily_values(self, name: str, since: str) -> list[dict[str, Any]]:
+        """Eén waarde per dag vanaf `since` (JJJJ-MM-DD). Koppelingsdata gaat voor handmatige invoer."""
+        rows = self.conn.execute(
+            "SELECT day, value, unit, source FROM metrics WHERE name = ? AND day >= ? ORDER BY day, id",
+            (name, since),
+        )
+        per_day: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            current = per_day.get(r["day"])
+            if current is None or current["source"] == "handmatig" or r["source"] != "handmatig":
+                per_day[r["day"]] = dict(r)
+        return [{"day": d, "value": v["value"], "unit": v["unit"]} for d, v in sorted(per_day.items())]
+
+    def workouts_since(self, since: str) -> list[dict[str, Any]]:
+        rows = self.conn.execute("SELECT * FROM workouts WHERE day >= ? ORDER BY day DESC, id", (since,))
+        return [dict(r) for r in rows]
+
     # ---- notities per coach --------------------------------------------------
     def add_note(self, coach: str, text: str) -> None:
         self.conn.execute("INSERT INTO notes(coach, text, created_at) VALUES (?, ?, ?)", (coach, text, _now()))
