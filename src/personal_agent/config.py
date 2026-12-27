@@ -24,6 +24,9 @@ class Config:
     review_weekday: int  # 0 = maandag ... 6 = zondag
     review_hour: int
     review_minute: int
+    health_secret: str | None = None  # leeg = ontvangstpunt uit
+    health_host: str = "0.0.0.0"
+    health_port: int = 8787
 
 
 def load_config(env_file: str | None = None) -> Config:
@@ -49,6 +52,10 @@ def load_config(env_file: str | None = None) -> Config:
     except ValueError as exc:
         raise ConfigError("REVIEW_TIME moet de vorm HH:MM hebben.") from exc
 
+    health_secret = os.environ.get("HEALTH_WEBHOOK_SECRET", "").strip() or None
+    if health_secret and len(health_secret) < 24:
+        raise ConfigError("HEALTH_WEBHOOK_SECRET moet minstens 24 tekens lang zijn (zie README).")
+
     return Config(
         telegram_token=token,
         allowed_user_ids=ids,
@@ -59,4 +66,7 @@ def load_config(env_file: str | None = None) -> Config:
         review_weekday=int(os.environ.get("REVIEW_WEEKDAY", "6")),
         review_hour=hour,
         review_minute=minute,
+        health_secret=health_secret,
+        health_host=os.environ.get("HEALTH_HOST", "0.0.0.0"),
+        health_port=int(os.environ.get("HEALTH_PORT", "8787")),
     )

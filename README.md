@@ -55,7 +55,47 @@ Telegram ──► bot (alleen jouw user-ID) ──► orchestrator (Claude)
 
 Commando's in Telegram: `/start`, `/doelen`, `/review`, `/vergeet`, `/id`.
 
-## Beveiliging (fase 1)
+## Apple Watch en MyFitnessPal koppelen (Health Auto Export)
+
+Je iPhone stuurt je gezondheidsdata via de app **Health Auto Export** naar de agent op je Mac.
+De agent bewaart alleen: stappen, actieve energie, hardloopafstand, VO2 max, rusthartslag, HRV,
+slaap, kcal en macro's (eiwit, koolhydraten, vet), gewicht en een samenvatting per workout.
+GPS-routes en alle andere gezondheidsdata worden genegeerd.
+
+**1. Geheime sleutel maken.** Typ in de Terminal (in de map `personal-agent`, venv actief):
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+Zet de uitkomst in `.env` achter `HEALTH_WEBHOOK_SECRET=` en herstart de bot. In de Terminal
+verschijnt `Health-ontvangstpunt luistert op 0.0.0.0:8787`. Vraagt macOS of Python inkomende
+verbindingen mag accepteren, kies dan **Sta toe**.
+
+**2. Zorg dat je iPhone je Mac kan bereiken.** Aanrader: **Tailscale** (gratis, versleuteld,
+werkt overal). Installeer Tailscale op je Mac (tailscale.com/download) en op je iPhone (App Store),
+log op beide in met hetzelfde account. In de Tailscale-app op je Mac zie je de naam van je Mac,
+bijvoorbeeld `mbp-van-mike`. Je adres wordt dan `http://mbp-van-mike:8787/health`.
+Test op je iPhone in Safari: `http://mbp-van-mike:8787/ping` moet `ok` tonen.
+
+(Alleen thuis werkt ook: gebruik dan het IP-adres van je Mac uit Systeeminstellingen → Wi-Fi →
+Details, bijvoorbeeld `http://192.168.1.23:8787/health`.)
+
+**3. Automatisering in Health Auto Export.** Maak een nieuwe automatisering van het type
+**REST API** en stel in:
+- URL: het adres uit stap 2 (eindigend op `/health`)
+- Headers: sleutel `X-API-Key`, waarde: je geheime sleutel uit stap 1
+- Format: JSON
+- Data: Health Metrics (kies de metrics hierboven) en Workouts
+- Summarize Data: aan, met interval per dag
+- Route Data: uit
+- Frequentie: bijvoorbeeld elk uur
+
+Druk op handmatig synchroniseren om te testen. In de Terminal zie je dan
+`Apple Health-data ontvangen: {...}`. Vraag daarna aan je bot: "Hoe sliep ik afgelopen nacht?"
+
+Goed om te weten: iOS geeft gezondheidsdata alleen vrij als je iPhone ontgrendeld is, en de
+Mac moet aan staan. Gemiste synchronisaties komen bij de volgende keer alsnog binnen.
+
+## Beveiliging
 
 - De bot reageert alleen op de ID's in `TELEGRAM_ALLOWED_USER_IDS`; andere berichten worden
   genegeerd en gelogd.
@@ -65,6 +105,9 @@ Commando's in Telegram: `/start`, `/doelen`, `/review`, `/vergeet`, `/id`.
 - Naar Claude gaat alleen de context van een gesprek (een samenvatting van het geheugen plus je
   vraag). Via de API wordt die standaard niet gebruikt om modellen te trainen.
 - De agent kan niets betalen, versturen of verwijderen buiten zijn eigen geheugen.
+- Het health-ontvangstpunt staat alleen aan als `HEALTH_WEBHOOK_SECRET` is ingesteld, accepteert
+  alleen verzoeken met die sleutel en slaat alleen de genoemde metrics op. Via Tailscale is het
+  verkeer tussen iPhone en Mac versleuteld; zet poort 8787 nooit open in je router.
 
 ## Tests
 
@@ -75,7 +118,7 @@ pytest
 ## Roadmap
 
 1. **Basis** (deze versie): bot, orchestrator, coaches, geheugen, weekreview.
-2. **Data**: Strava API, Apple Watch + MyFitnessPal via Apple Health en Health Auto Export,
+2. **Data**: Apple Watch + MyFitnessPal via Health Auto Export (klaar), Strava API,
    Moneybird alleen-lezen.
 3. **Dashboard**: lokaal web-dashboard met doelen en trends.
 4. **Online**: EU-server of thuisserver, dashboard via Tailscale of tunnel met login, back-ups.
