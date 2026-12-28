@@ -107,6 +107,45 @@ hardloop-km per week, slaap, rusthartslag, HRV en macro's.
    bijvoorbeeld `http://100.105.234.107:8787/`. Gebruikersnaam maakt niet uit, het wachtwoord
    is dat uit `.env`. Tip: zet de pagina op je beginscherm via Deel → Zet op beginscherm.
 
+## Online zetten (eigen server, bijv. DigitalOcean)
+
+Zo draait de agent dag en nacht, ook als je Mac uit staat. Je hebt een Ubuntu-server nodig
+(een DigitalOcean Droplet met 1 GB geheugen is genoeg). Alles gaat via de **Droplet Console**:
+klik in DigitalOcean op je Droplet → **Access** → **Launch Droplet Console**.
+
+**1. Toegangssleutel voor GitHub maken.** Plak in de console:
+
+```bash
+ssh-keygen -t ed25519 -N "" -f /root/.ssh/personal_agent -C personal-agent-server && cat /root/.ssh/personal_agent.pub
+```
+
+Kopieer de regel die begint met `ssh-ed25519`. Ga op GitHub naar je repo `personal-agent` →
+**Settings → Deploy keys → Add deploy key**. Titel: `server`, plak de regel bij Key, laat
+"Allow write access" **uit** en klik **Add key**. De server kan de code nu alleen lezen.
+
+**2. Code ophalen en installeren.** Plak in de console:
+
+```bash
+git clone -c core.sshCommand="ssh -i /root/.ssh/personal_agent -o StrictHostKeyChecking=accept-new" git@github.com:Mickeyio93/personal-agent.git /opt/personal-agent && bash /opt/personal-agent/deploy/install-server.sh
+```
+
+Het script installeert alles en vraagt onderweg twee dingen:
+- een **Tailscale-link**: open die op je Mac en log in met hetzelfde account als op je iPhone;
+- je **instellingen**: er opent een editor, plak daar de inhoud van de `.env` van je Mac
+  (op je Mac: `open -e ~/personal-agent/.env`, alles kopiëren). Opslaan met Control+O, Enter,
+  sluiten met Control+X.
+
+Aan het eind toont het script de nieuwe URL voor Health Auto Export en het adres van je
+dashboard (beide via Tailscale, dus alleen bereikbaar vanaf je eigen apparaten).
+
+**3. Afronden.**
+- Stop de agent op je Mac (Control+C). Er mag er maar één tegelijk draaien.
+- Pas in Health Auto Export bij **beide** automatiseringen de URL aan naar de nieuwe.
+
+**Daarna:** na elke merge op GitHub werkt de server zichzelf binnen 10 minuten bij.
+Logboek bekijken in de console: `journalctl -u personal-agent -f` (stoppen met Control+C).
+Het geheugen van je Mac gaat niet mee: exporteer je gezondheidsdata één keer opnieuw.
+
 ## Beveiliging
 
 - De bot reageert alleen op de ID's in `TELEGRAM_ALLOWED_USER_IDS`; andere berichten worden
@@ -122,6 +161,10 @@ hardloop-km per week, slaap, rusthartslag, HRV en macro's.
 - Het health-ontvangstpunt staat alleen aan als `HEALTH_WEBHOOK_SECRET` is ingesteld, accepteert
   alleen verzoeken met die sleutel en slaat alleen de genoemde metrics op. Via Tailscale is het
   verkeer tussen iPhone en Mac versleuteld; zet poort 8787 nooit open in je router.
+- Op de server luistert de agent alleen op het Tailscale-adres, dus niet op internet. Hij draait
+  als aparte gebruiker `agent` die alleen in `/var/lib/personal-agent` mag schrijven. De
+  GitHub-sleutel van de server kan alleen lezen. Na een foute sleutel of een fout wachtwoord
+  wacht de server een seconde, zodat raden zinloos is.
 
 ## Tests
 
@@ -135,4 +178,4 @@ pytest
 2. **Data**: Apple Watch + MyFitnessPal via Health Auto Export (klaar), Strava API,
    Moneybird alleen-lezen.
 3. **Dashboard** (klaar): doelen, kerncijfers en trends op je Mac en iPhone.
-4. **Online**: EU-server of thuisserver, dashboard via Tailscale of tunnel met login, back-ups.
+4. **Online** (klaar, zie hierboven): eigen server via Tailscale met automatische updates. Later: back-ups.
