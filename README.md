@@ -107,31 +107,44 @@ hardloop-km per week, slaap, rusthartslag, HRV en macro's.
    bijvoorbeeld `http://100.105.234.107:8787/`. Gebruikersnaam maakt niet uit, het wachtwoord
    is dat uit `.env`. Tip: zet de pagina op je beginscherm via Deel → Zet op beginscherm.
 
-## Online zetten (Railway)
+## Online zetten (eigen server, bijv. DigitalOcean)
 
-Zo draait de agent dag en nacht, ook als je Mac uit staat. Kosten: het Hobby-abonnement van
-Railway (ongeveer $5 per maand) plus je Claude API-gebruik.
+Zo draait de agent dag en nacht, ook als je Mac uit staat. Je hebt een Ubuntu-server nodig
+(een DigitalOcean Droplet met 1 GB geheugen is genoeg). Alles gaat via de **Droplet Console**:
+klik in DigitalOcean op je Droplet → **Access** → **Launch Droplet Console**.
 
-1. Ga naar railway.com en log in met je GitHub-account. Kies het **Hobby**-abonnement.
-2. Klik **New Project → Deploy from GitHub repo** en kies `personal-agent`. Geeft Railway aan
-   dat het geen toegang heeft, klik dan op de knop om Railway toegang tot die ene repo te geven.
-3. Klik op het blok `personal-agent` → tabblad **Variables** → **Raw Editor**. Open op je Mac je
-   `.env` (`open -e ~/personal-agent/.env`), kopieer alles en plak het in de Raw Editor. Zet er
-   deze regel onder en klik **Update Variables**:
-   `RAILWAY_RUN_UID=0`
-4. Klik met rechts op het blok `personal-agent` → **Attach volume** (of via het `+`-menu
-   **Volume**). Vul als mount path in: `/app/data`. Hier staat je geheugen veilig opgeslagen.
-5. Tabblad **Settings → Networking → Generate Domain**. Vraagt Railway om een poort, vul dan
-   `8787` in. Je krijgt een adres zoals `https://personal-agent-production.up.railway.app`.
-6. **Stop de agent op je Mac** (Control+C in Terminal). Er mag er maar één tegelijk draaien,
-   anders krijgen ze ruzie over je Telegram-berichten.
-7. Pas in Health Auto Export bij **beide** automatiseringen de URL aan naar
-   `https://JOUW-ADRES.up.railway.app/health` (de sleutel blijft gelijk).
-8. Je dashboard staat nu op `https://JOUW-ADRES.up.railway.app/`, overal bereikbaar, met
-   hetzelfde wachtwoord. Tailscale heb je hiervoor niet meer nodig.
+**1. Toegangssleutel voor GitHub maken.** Plak in de console:
 
-Na elke merge op GitHub zet Railway de nieuwe versie automatisch live. Het geheugen van je Mac
-gaat niet mee: exporteer je gezondheidsdata één keer opnieuw, je doelen staan er vanzelf in.
+```bash
+ssh-keygen -t ed25519 -N "" -f /root/.ssh/personal_agent -C personal-agent-server && cat /root/.ssh/personal_agent.pub
+```
+
+Kopieer de regel die begint met `ssh-ed25519`. Ga op GitHub naar je repo `personal-agent` →
+**Settings → Deploy keys → Add deploy key**. Titel: `server`, plak de regel bij Key, laat
+"Allow write access" **uit** en klik **Add key**. De server kan de code nu alleen lezen.
+
+**2. Code ophalen en installeren.** Plak in de console:
+
+```bash
+git clone -c core.sshCommand="ssh -i /root/.ssh/personal_agent -o StrictHostKeyChecking=accept-new" git@github.com:Mickeyio93/personal-agent.git /opt/personal-agent && bash /opt/personal-agent/deploy/install-server.sh
+```
+
+Het script installeert alles en vraagt onderweg twee dingen:
+- een **Tailscale-link**: open die op je Mac en log in met hetzelfde account als op je iPhone;
+- je **instellingen**: er opent een editor, plak daar de inhoud van de `.env` van je Mac
+  (op je Mac: `open -e ~/personal-agent/.env`, alles kopiëren). Opslaan met Control+O, Enter,
+  sluiten met Control+X.
+
+Aan het eind toont het script de nieuwe URL voor Health Auto Export en het adres van je
+dashboard (beide via Tailscale, dus alleen bereikbaar vanaf je eigen apparaten).
+
+**3. Afronden.**
+- Stop de agent op je Mac (Control+C). Er mag er maar één tegelijk draaien.
+- Pas in Health Auto Export bij **beide** automatiseringen de URL aan naar de nieuwe.
+
+**Daarna:** na elke merge op GitHub werkt de server zichzelf binnen 10 minuten bij.
+Logboek bekijken in de console: `journalctl -u personal-agent -f` (stoppen met Control+C).
+Het geheugen van je Mac gaat niet mee: exporteer je gezondheidsdata één keer opnieuw.
 
 ## Beveiliging
 
@@ -148,10 +161,10 @@ gaat niet mee: exporteer je gezondheidsdata één keer opnieuw, je doelen staan 
 - Het health-ontvangstpunt staat alleen aan als `HEALTH_WEBHOOK_SECRET` is ingesteld, accepteert
   alleen verzoeken met die sleutel en slaat alleen de genoemde metrics op. Via Tailscale is het
   verkeer tussen iPhone en Mac versleuteld; zet poort 8787 nooit open in je router.
-- Online (Railway) loopt alles via https. Na een foute sleutel of een fout wachtwoord wacht de
-  server een seconde, zodat raden zinloos is. Gebruik daarom online een lang wachtwoord
-  (20+ tekens) en een lange sleutel. Kies bij je service onder **Settings → Regions**
-  voor **EU West**, dan staat je data in Europa.
+- Op de server luistert de agent alleen op het Tailscale-adres, dus niet op internet. Hij draait
+  als aparte gebruiker `agent` die alleen in `/var/lib/personal-agent` mag schrijven. De
+  GitHub-sleutel van de server kan alleen lezen. Na een foute sleutel of een fout wachtwoord
+  wacht de server een seconde, zodat raden zinloos is.
 
 ## Tests
 
@@ -165,4 +178,4 @@ pytest
 2. **Data**: Apple Watch + MyFitnessPal via Health Auto Export (klaar), Strava API,
    Moneybird alleen-lezen.
 3. **Dashboard** (klaar): doelen, kerncijfers en trends op je Mac en iPhone.
-4. **Online** (klaar, zie hierboven): Railway met volume en https. Later: automatische back-ups.
+4. **Online** (klaar, zie hierboven): eigen server via Tailscale met automatische updates. Later: back-ups.
