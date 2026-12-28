@@ -6,6 +6,7 @@ via HTTP Basic-authenticatie. De pagina laadt geen externe scripts; alle grafiek
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hmac
 from datetime import date, datetime, timedelta
@@ -20,6 +21,9 @@ from .memory import Memory
 
 RUN_WORDS = ("run", "hardlo", "loop")
 TO_KM = {"km": 1.0, "mi": 1.609344, "m": 0.001}
+
+
+FAILED_AUTH_DELAY = 1.0  # seconden wachten na een fout wachtwoord
 
 
 def _avg(rows: list[dict[str, Any]]) -> float | None:
@@ -146,6 +150,7 @@ def add_dashboard_routes(app: web.Application, memory: Memory, password: str, ti
     def guard(handler):
         async def wrapped(request: web.Request) -> web.StreamResponse:
             if not _check_basic_auth(request, password):
+                await asyncio.sleep(FAILED_AUTH_DELAY)  # remt wachtwoord raden af
                 return web.Response(status=401, text="Wachtwoord nodig", headers=challenge)
             response = await handler(request)
             response.headers.update(security_headers)

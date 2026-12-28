@@ -73,6 +73,7 @@ def load_config(env_file: str | None = None) -> Config:
         review_minute=minute,
         health_secret=health_secret,
         health_host=os.environ.get("HEALTH_HOST", "0.0.0.0"),
-        health_port=int(os.environ.get("HEALTH_PORT", "8787")),
+        # Railway en vergelijkbare hosts geven de poort door via PORT.
+        health_port=int(os.environ.get("HEALTH_PORT") or os.environ.get("PORT") or "8787"),
         dashboard_password=dashboard_password,
     )

@@ -7,6 +7,7 @@ Formaat: https://help.healthyapps.dev/en/health-auto-export/export-format
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 from collections import defaultdict
@@ -142,6 +143,9 @@ def ingest(memory: Memory, payload: dict[str, Any]) -> dict[str, int]:
     return {"metrics_stored": stored, "metrics_skipped": skipped, "workouts": workouts}
 
 
+FAILED_AUTH_DELAY = 1.0  # seconden wachten na een foute sleutel
+
+
 def _authorized(request: web.Request, secret: str) -> bool:
     supplied = request.headers.get("X-API-Key", "")
     auth = request.headers.get("Authorization", "")
@@ -157,6 +161,7 @@ def add_health_routes(app: web.Application, memory: Memory, secret: str) -> None
     async def receive(request: web.Request) -> web.Response:
         if not _authorized(request, secret):
             log.warning("Health-verzoek zonder geldige sleutel geweigerd van %s", request.remote)
+            await asyncio.sleep(FAILED_AUTH_DELAY)  # remt sleutel raden af
             return web.json_response({"error": "unauthorized"}, status=401)
         try:
             payload = await request.json()

@@ -38,3 +38,15 @@ def test_weekly_job_on_sunday(env):
     jobs = app.job_queue.get_jobs_by_name("weekreview")
     assert len(jobs) == 1
     assert str(jobs[0].job.trigger) == "cron[day_of_week='sun', hour='19', minute='0', second='0']"
+
+
+def test_port_from_host_when_health_port_missing(monkeypatch):
+    from personal_agent.config import load_config
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "x")
+    monkeypatch.setenv("TELEGRAM_ALLOWED_USER_IDS", "1")
+    monkeypatch.delenv("HEALTH_PORT", raising=False)
+    monkeypatch.setenv("PORT", "4321")
+    assert load_config(env_file="/nonexistent").health_port == 4321
+    monkeypatch.setenv("HEALTH_PORT", "8787")
+    assert load_config(env_file="/nonexistent").health_port == 8787
