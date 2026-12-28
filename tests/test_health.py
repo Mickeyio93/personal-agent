@@ -136,3 +136,11 @@ async def test_ping(client):
 def test_short_secret_refused():
     with pytest.raises(ValueError):
         build_health_app(Memory(":memory:"), "kort")
+
+
+async def test_wrong_path_is_logged(client, caplog):
+    import logging
+    with caplog.at_level(logging.INFO, logger="personal_agent.health"):
+        r = await client.post("/verkeerd", json={})
+    assert r.status == 404
+    assert "POST /verkeerd" in caplog.text and "404" in caplog.text

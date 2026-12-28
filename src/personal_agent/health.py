@@ -181,7 +181,22 @@ def new_web_app() -> web.Application:
     async def ping(request: web.Request) -> web.Response:
         return web.Response(text="ok")
 
-    app = web.Application(client_max_size=MAX_BODY_BYTES)
+    @web.middleware
+    async def log_requests(request: web.Request, handler):
+        """Elk verzoek (behalve dashboard-ophaalacties) in de log, zodat een verkeerde URL direct opvalt."""
+        status = 500
+        try:
+            response = await handler(request)
+            status = response.status
+        except web.HTTPException as exc:
+            status = exc.status
+            raise
+        finally:
+            if request.method != "GET" or status >= 400:
+                log.info("Webverzoek %s %s van %s -> %s", request.method, request.path, request.remote, status)
+        return response
+
+    app = web.Application(client_max_size=MAX_BODY_BYTES, middlewares=[log_requests])
     app.router.add_get("/ping", ping)
     return app
 
